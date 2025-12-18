@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 체스 게임</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Georgia', serif;
+            background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: #f0d9b5;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+            border: 5px solid #8b4513;
+        }
+
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 20px;
+            font-size: 2.5em;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #d4a574;
+            border-radius: 10px;
+            border: 2px solid #8b4513;
+        }
+
+        .player-info {
+            flex: 1;
+            text-align: center;
+            padding: 10px;
+            color: #2c3e50;
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .player-info.active {
+            background: #b8956a;
+            border-radius: 8px;
+        }
+
+        .chessboard {
+            display: grid;
+            grid-template-columns: repeat(8, 70px);
+            grid-template-rows: repeat(8, 70px);
+            border: 3px solid #8b4513;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            margin: 0 auto;
+        }
+
+        .square {
+            width: 70px;
+            height: 70px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 45px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .square.light {
+            background: #f0d9b5;
+        }
+
+        .square.dark {
+            background: #b58863;
+        }
+
+        .square.selected {
+            background: #7cb342 !important;
+        }
+
+        .square.valid-move {
+            background: #81c784 !important;
+        }
+
+        .square.valid-move::after {
+            content: '';
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 50%;
+        }
+
+        .square:hover {
+            opacity: 0.8;
+        }
+
+        .piece {
+            user-select: none;
+            cursor: grab;
+        }
+
+        .piece:active {
+            cursor: grabbing;
+        }
+
+        .status {
+            margin-top: 20px;
+            padding: 15px;
+            background: #d4a574;
+            border-radius: 10px;
+            border: 2px solid #8b4513;
+            text-align: center;
+            font-size: 1.2em;
+            color: #2c3e50;
+            font-weight: bold;
+            min-height: 50px;
+        }
+
+        .controls {
+            margin-top: 20px;
+            text-align: center;
+        }
+
+        .btn {
+            background: #8b4513;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 0 10px;
+            transition: all 0.3s;
+            font-family: 'Georgia', serif;
+        }
+
+        .btn:hover {
+            background: #a0522d;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+
+        .btn:disabled {
+            background: #999;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .ai-thinking {
+            color: #e74c3c;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>♔ AI 체스 게임 ♚</h1>
+        
+        <div class="game-info">
+            <div class="player-info" id="whiteInfo">
+                ⚪ 당신 (백)
+            </div>
+            <div class="player-info" id="blackInfo">
+                ⚫ AI (흑)
+            </div>
+        </div>
+
+        <div class="chessboard" id="chessboard"></div>
+
+        <div class="status" id="status">백의 차례입니다</div>
+
+        <div class="controls">
+            <button class="btn" onclick="resetGame()">새 게임</button>
+        </div>
+    </div>
+
+    <script>
+        const PIECES = {
+            white: {
+                king: '♔', queen: '♕', rook: '♖', 
+                bishop: '♗', knight: '♘', pawn: '♙'
+            },
+            black: {
+                king: '♚', queen: '♛', rook: '♜', 
+                bishop: '♝', knight: '♞', pawn: '♟'
+            }
+        };
+
+        let board = [];
+        let currentPlayer = 'white';
+        let selectedSquare = null;
+        let validMoves = [];
+        let gameOver = false;
+        let moveHistory = [];
+
+        function initBoard() {
+            board = [
+                ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+                ['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'],
+                ['.', '.', '.', '.', '.', '.', '.', '.'],
+                ['.', '.', '.', '.', '.', '.', '.', '.'],
+                ['.', '.', '.', '.', '.', '.', '.', '.'],
+                ['.', '.', '.', '.', '.', '.', '.', '.'],
+                ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'],
+                ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']
+            ];
+            currentPlayer = 'white';
+            selectedSquare = null;
+            validMoves = [];
+            gameOver = false;
+            moveHistory = [];
+        }
+
+        function renderBoard() {
+            const chessboard = document.getElementById('chessboard');
+            chessboard.innerHTML = '';
+
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const square = document.createElement('div');
+                    square.className = 'square';
+                    square.className += (row + col) % 2 === 0 ? ' light' : ' dark';
+                    square.dataset.row = row;
+                    square.dataset.col = col;
+
+                    const piece = board[row][col];
+                    if (piece !== '.') {
+                        const pieceElement = document.createElement('span');
+                        pieceElement.className = 'piece';
+                        pieceElement.textContent = getPieceSymbol(piece);
+                        square.appendChild(pieceElement);
+                    }
+
+                    if (selectedSquare && selectedSquare.row === row && selectedSquare.col === col) {
+                        square.classList.add('selected');
+                    }
+
+                    if (validMoves.some(m => m.row === row && m.col === col)) {
+                        square.classList.add('valid-move');
+                    }
+
+                    square.addEventListener('click', () => handleSquareClick(row, col));
+                    chessboard.appendChild(square);
+                }
+            }
+
+            updateStatus();
+        }
+
+        function getPieceSymbol(piece) {
+            const isWhite = piece === piece.toUpperCase();
+            const color = isWhite ? 'white' : 'black';
+            const type = piece.toLowerCase();
+            
+            const typeMap = {
+                'k': 'king', 'q': 'queen', 'r': 'rook',
+                'b': 'bishop', 'n': 'knight', 'p': 'pawn'
+            };
+            
+            return PIECES[color][typeMap[type]];
+        }
+
+        function handleSquareClick(row, col) {
+            if (gameOver || currentPlayer === 'black') return;
+
+            const piece = board[row][col];
+
+            if (selectedSquare) {
+                const moveValid = validMoves.some(m => m.row === row && m.col === col);
+                
+                if (moveValid) {
+                    makeMove(selectedSquare.row, selectedSquare.col, row, col);
+                    selectedSquare = null;
+                    validMoves = [];
+                    
+                    if (!gameOver) {
+                        setTimeout(() => aiMove(), 500);
+                    }
+                } else if (piece !== '.' && isPlayerPiece(piece, currentPlayer)) {
+                    selectedSquare = {row, col};
+                    validMoves = getValidMoves(row, col);
+                } else {
+                    selectedSquare = null;
+                    validMoves = [];
+                }
+            } else if (piece !== '.' && isPlayerPiece(piece, currentPlayer)) {
+                selectedSquare = {row, col};
+                validMoves = getValidMoves(row, col);
+            }
+
+            renderBoard();
+        }
+
+        function isPlayerPiece(piece, player) {
+            if (player === 'white') return piece === piece.toUpperCase();
+            return piece === piece.toLowerCase();
+        }
+
+        function getValidMoves(row, col) {
+            const piece = board[row][col].toLowerCase();
+            let moves = [];
+
+            switch(piece) {
+                case 'p': moves = getPawnMoves(row, col); break;
+                case 'r': moves = getRookMoves(row, col); break;
+                case 'n': moves = getKnightMoves(row, col); break;
+                case 'b': moves = getBishopMoves(row, col); break;
+                case 'q': moves = getQueenMoves(row, col); break;
+                case 'k': moves = getKingMoves(row, col); break;
+            }
+
+            // 킹을 잡는 수는 절대 불가능 (그 전에 게임이 끝나야 함)
+            moves = moves.filter(move => {
+                const targetPiece = board[move.row][move.col];
+                return targetPiece.toLowerCase() !== 'k';
+            });
+
+            // 자신의 킹을 위험에 빠뜨리는 수는 제외
+            return moves.filter(move => !wouldBeInCheck(row, col, move.row, move.col));
+        }
+        
+        function wouldBeInCheck(fromRow, fromCol, toRow, toCol) {
+            // 보드 복사
+            const originalBoard = board.map(r => [...r]);
+            const movingPiece = board[fromRow][fromCol];
+            const player = movingPiece === movingPiece.toUpperCase() ? 'white' : 'black';
+            
+            // 임시로 수를 둠
+            board[toRow][toCol] = movingPiece;
+            board[fromRow][fromCol] = '.';
+            
+            // 내 킹 찾기
+            const kingPos = findKing(player);
+            let inCheck = false;
+            
+            if (kingPos) {
+                // 상대방 기물이 내 킹을 공격할 수 있는지 확인
+                inCheck = isSquareUnderAttack(kingPos.row, kingPos.col, player === 'white' ? 'black' : 'white');
+            }
+            
+            // 보드 원복
+            board = originalBoard;
+            return inCheck;
+        }
+        
+        function isSquareUnderAttack(row, col, byPlayer) {
+            // 특정 칸이 특정 플레이어에게 공격받고 있는지 확인
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const piece = board[r][c];
+                    if (piece !== '.' && isPlayerPiece(piece, byPlayer)) {
+                        // 각 기물이 공격할 수 있는 칸 확인 (체크 검증 없이)
+                        const attacks = getRawAttacks(r, c);
+                        if (attacks.some(a => a.row === row && a.col === col)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        
+        function getRawAttacks(row, col) {
+            // 체크 검증 없이 기물이 공격할 수 있는 칸들 (무한 재귀 방지)
+            const piece = board[row][col].toLowerCase();
+            const isWhite = board[row][col] === board[row][col].toUpperCase();
+            let attacks = [];
+
+            if (piece === 'p') {
+                // 폰은 대각선만 공격
+                const direction = isWhite ? -1 : 1;
+                [-1, 1].forEach(dcol => {
+                    const newRow = row + direction;
+                    const newCol = col + dcol;
+                    if (isValidSquare(newRow, newCol)) {
+                        attacks.push({row: newRow, col: newCol});
+                    }
+                });
+            } else if (piece === 'n') {
+                // 나이트
+                const jumps = [[2,1], [2,-1], [-2,1], [-2,-1], [1,2], [1,-2], [-1,2], [-1,-2]];
+                jumps.forEach(([dr, dc]) => {
+                    const r = row + dr;
+                    const c = col + dc;
+                    if (isValidSquare(r, c)) {
+                        attacks.push({row: r, col: c});
+                    }
+                });
+            } else if (piece === 'k') {
+                // 킹
+                const directions = [[0,1], [0,-1], [1,0], [-1,0], [1,1], [1,-1], [-1,1], [-1,-1]];
+                directions.forEach(([dr, dc]) => {
+                    const r = row + dr;
+                    const c = col + dc;
+                    if (isValidSquare(r, c)) {
+                        attacks.push({row: r, col: c});
+                    }
+                });
+            } else {
+                // 룩, 비숍, 퀸
+                let directions = [];
+                if (piece === 'r') directions = [[0,1], [0,-1], [1,0], [-1,0]];
+                else if (piece === 'b') directions = [[1,1], [1,-1], [-1,1], [-1,-1]];
+                else if (piece === 'q') directions = [[0,1], [0,-1], [1,0], [-1,0], [1,1], [1,-1], [-1,1], [-1,-1]];
+                
+                directions.forEach(([dr, dc]) => {
+                    let r = row + dr;
+                    let c = col + dc;
+                    while (isValidSquare(r, c)) {
+                        attacks.push({row: r, col: c});
+                        if (board[r][c] !== '.') break; // 기물이 있으면 멈춤
+                        r += dr;
+                        c += dc;
+                    }
+                });
+            }
+
+            return attacks;
+        }
+        
+        function getBasicMoves(row, col) {
+            // 이 함수는 더 이상 사용하지 않음
+            return getRawAttacks(row, col).filter(move => {
+                const target = board[move.row][move.col];
+                return target === '.' || !isPlayerPiece(target, board[row][col] === board[row][col].toUpperCase() ? 'white' : 'black');
+            });
+        }
+
+        function getPawnMoves(row, col) {
+            const moves = [];
+            const piece = board[row][col];
+            const isWhite = piece === piece.toUpperCase();
+            const direction = isWhite ? -1 : 1;
+            const startRow = isWhite ? 6 : 1;
+
+            // 앞으로 1칸
+            if (isValidSquare(row + direction, col) && board[row + direction][col] === '.') {
+                moves.push({row: row + direction, col});
+                
+                // 처음이면 2칸
+                if (row === startRow && board[row + 2 * direction][col] === '.') {
+                    moves.push({row: row + 2 * direction, col});
+                }
+            }
+
+            // 대각선 잡기
+            [-1, 1].forEach(dcol => {
+                const newRow = row + direction;
+                const newCol = col + dcol;
+                if (isValidSquare(newRow, newCol)) {
+                    const target = board[newRow][newCol];
+                    if (target !== '.' && isPlayerPiece(target, isWhite ? 'black' : 'white')) {
+                        moves.push({row: newRow, col: newCol});
+                    }
+                }
+            });
+
+            return moves;
+        }
+
+        function getRookMoves(row, col) {
+            const moves = [];
+            const directions = [[0,1], [0,-1], [1,0], [-1,0]];
+            
+            directions.forEach(([dr, dc]) => {
+                let r = row + dr;
+                let c = col + dc;
+                while (isValidSquare(r, c)) {
+                    const target = board[r][c];
+                    if (target === '.') {
+                        moves.push({row: r, col: c});
+                    } else {
+                        if (isPlayerPiece(target, currentPlayer === 'white' ? 'black' : 'white')) {
+                            moves.push({row: r, col: c});
+                        }
+                        break;
+                    }
+                    r += dr;
+                    c += dc;
+                }
+            });
+
+            return moves;
+        }
+
+        function getKnightMoves(row, col) {
+            const moves = [];
+            const jumps = [[2,1], [2,-1], [-2,1], [-2,-1], [1,2], [1,-2], [-1,2], [-1,-2]];
+            
+            jumps.forEach(([dr, dc]) => {
+                const r = row + dr;
+                const c = col + dc;
+                if (isValidSquare(r, c)) {
+                    const target = board[r][c];
+                    if (target === '.' || isPlayerPiece(target, currentPlayer === 'white' ? 'black' : 'white')) {
+                        moves.push({row: r, col: c});
+                    }
+                }
+            });
+
+            return moves;
+        }
+
+        function getBishopMoves(row, col) {
+            const moves = [];
+            const directions = [[1,1], [1,-1], [-1,1], [-1,-1]];
+            
+            directions.forEach(([dr, dc]) => {
+                let r = row + dr;
+                let c = col + dc;
+                while (isValidSquare(r, c)) {
+                    const target = board[r][c];
+                    if (target === '.') {
+                        moves.push({row: r, col: c});
+                    } else {
+                        if (isPlayerPiece(target, currentPlayer === 'white' ? 'black' : 'white')) {
+                            moves.push({row: r, col: c});
+                        }
+                        break;
+                    }
+                    r += dr;
+                    c += dc;
+                }
+            });
+
+            return moves;
+        }
+
+        function getQueenMoves(row, col) {
+            return [...getRookMoves(row, col), ...getBishopMoves(row, col)];
+        }
+
+        function getKingMoves(row, col) {
+            const moves = [];
+            const directions = [[0,1], [0,-1], [1,0], [-1,0], [1,1], [1,-1], [-1,1], [-1,-1]];
+            
+            directions.forEach(([dr, dc]) => {
+                const r = row + dr;
+                const c = col + dc;
+                if (isValidSquare(r, c)) {
+                    const target = board[r][c];
+                    if (target === '.' || isPlayerPiece(target, currentPlayer === 'white' ? 'black' : 'white')) {
+                        moves.push({row: r, col: c});
+                    }
+                }
+            });
+
+            return moves;
+        }
+
+        function isValidSquare(row, col) {
+            return row >= 0 && row < 8 && col >= 0 && col < 8;
+        }
+
+        function makeMove(fromRow, fromCol, toRow, toCol) {
+            const piece = board[fromRow][fromCol];
+            const captured = board[toRow][toCol];
+            
+            // 킹을 잡으려는 시도는 차단 (이미 getValidMoves에서 필터링되지만 안전장치)
+            if (captured.toLowerCase() === 'k') {
+                console.error('킹을 잡을 수 없습니다!');
+                return false;
+            }
+            
+            board[toRow][toCol] = piece;
+            board[fromRow][fromCol] = '.';
+
+            const moveNotation = `${String.fromCharCode(97 + fromCol)}${8 - fromRow} → ${String.fromCharCode(97 + toCol)}${8 - toRow}`;
+            moveHistory.push({
+                from: {row: fromRow, col: fromCol},
+                to: {row: toRow, col: toCol},
+                piece,
+                captured,
+                notation: moveNotation
+            });
+
+            // 프로모션 체크 (폰이 끝에 도달)
+            if (piece.toLowerCase() === 'p') {
+                if ((piece === 'P' && toRow === 0) || (piece === 'p' && toRow === 7)) {
+                    board[toRow][toCol] = piece === 'P' ? 'Q' : 'q';
+                }
+            }
+
+            currentPlayer = currentPlayer === 'white' ? 'black' : 'white';
+            
+            // 게임 종료 조건 확인
+            if (isCheckmate()) {
+                gameOver = true;
+                const winner = currentPlayer === 'white' ? 'AI (흑)' : '당신 (백)';
+                document.getElementById('status').innerHTML = `체크메이트! ${winner} 승리! 🎉`;
+            } else if (isStalemate()) {
+                gameOver = true;
+                document.getElementById('status').innerHTML = `스테일메이트! 무승부입니다! 🤝`;
+            } else if (isCheck()) {
+                document.getElementById('status').innerHTML = `${currentPlayer === 'white' ? '백' : '흑'}이 체크 상태입니다! ⚠️`;
+            }
+            
+            return true;
+        }
+
+        function isCheck() {
+            // 현재 플레이어의 킹이 공격받는지 확인
+            const kingPos = findKing(currentPlayer);
+            if (!kingPos) return false;
+
+            const opponent = currentPlayer === 'white' ? 'black' : 'white';
+            return isSquareUnderAttack(kingPos.row, kingPos.col, opponent);
+        }
+
+        function findKing(player) {
+            const kingPiece = player === 'white' ? 'K' : 'k';
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    if (board[row][col] === kingPiece) {
+                        return {row, col};
+                    }
+                }
+            }
+            return null;
+        }
+
+        function isCheckmate() {
+            // 체크 상태가 아니면 체크메이트 아님
+            if (!isCheck()) return false;
+
+            // 모든 가능한 합법적 수를 확인
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece !== '.' && isPlayerPiece(piece, currentPlayer)) {
+                        const moves = getValidMoves(row, col);
+                        if (moves.length > 0) {
+                            // 합법적인 수가 하나라도 있으면 체크메이트 아님
+                            return false;
+                        }
+                    }
+                }
+            }
+            
+            // 체크 상태이고 합법적인 수가 없으면 체크메이트
+            return true;
+        }
+        
+        function isStalemate() {
+            // 체크 상태면 스테일메이트 아님
+            if (isCheck()) return false;
+            
+            // 합법적인 수가 하나도 없으면 스테일메이트
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece !== '.' && isPlayerPiece(piece, currentPlayer)) {
+                        const moves = getValidMoves(row, col);
+                        if (moves.length > 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            
+            return true;
+        }
+
+        async function aiMove() {
+            if (gameOver) return;
+
+            document.getElementById('status').innerHTML = '<span class="ai-thinking">AI가 생각 중입니다...</span>';
+
+            // 모든 가능한 수 찾기
+            const allMoves = [];
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const piece = board[row][col];
+                    if (piece !== '.' && isPlayerPiece(piece, 'black')) {
+                        const moves = getValidMoves(row, col);
+                        moves.forEach(move => {
+                            allMoves.push({
+                                from: {row, col},
+                                to: move,
+                                piece
+                            });
+                        });
+                    }
+                }
+            }
+
+            if (allMoves.length === 0) {
+                gameOver = true;
+                if (isCheck()) {
+                    document.getElementById('status').innerHTML = '체크메이트! 당신 (백) 승리! 🎉';
+                } else {
+                    document.getElementById('status').innerHTML = '스테일메이트! 무승부입니다! 🤝';
+                }
+                return;
+            }
+
+            try {
+                // Claude API로 최적의 수 선택
+                const boardStr = board.map(row => row.join('')).join('\n');
+                const movesStr = allMoves.map((m, i) => 
+                    `${i}: ${getPieceSymbol(m.piece)} ${String.fromCharCode(97 + m.from.col)}${8 - m.from.row} → ${String.fromCharCode(97 + m.to.col)}${8 - m.to.row}`
+                ).join('\n');
+
+                const response = await fetch("https://api.anthropic.com/v1/messages", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: "claude-sonnet-4-20250514",
+                        max_tokens: 2000,
+                        messages: [{
+                            role: "user",
+                            content: `당신은 고급 체스 마스터 AI입니다. 다음 체스 보드 상태에서 흑(소문자)의 최선의 수를 선택하세요.
+
+보드 (대문자=백, 소문자=흑, .=빈칸):
+${boardStr}
+
+가능한 수:
+${movesStr}
+
+최근 이동 기록:
+${moveHistory.slice(-3).map(m => m.notation).join(', ')}
+
+고급 전략 고려사항:
+1. **기물 가치** - 퀸(9) > 룩(5) > 비숍/나이트(3) > 폰(1). 가치 있는 기물을 잡고 자신의 기물을 보호하세요.
+2. **위치적 이점** - 중앙 장악, 기물의 활동성, 폰 구조 개선
+3. **킹 안전** - 캐슬링, 킹 주변 폰 방어, 상대 킹 공격
+4. **전술적 모티프** - 포크, 핀, 스큐어 같은 전술 패턴 찾기
+5. **게임 단계** - 오프닝(발전), 미들게임(공격), 엔드게임(프로모션)
+6. **위협 생성** - 상대방에게 여러 위협을 동시에 가하기
+7. **재료 교환** - 유리한 교환 추구, 불리한 교환 회피
+8. **2-3수 앞을 내다보기** - 상대의 반응과 그에 따른 자신의 후속 수 고려
+
+각 가능한 수를 평가하여 가장 강력한 수를 선택하세요. 단순히 기물을 잡는 것보다 위치적 우위와 장기적 전략을 우선하세요.
+
+응답 형식: 숫자만 반환 (예: 5)`
+                        }]
+                    })
+                });
+
+                const data = await response.json();
+                const aiResponse = data.content[0].text.trim();
+                const moveIndex = parseInt(aiResponse.match(/\d+/)?.[0]);
+
+                if (moveIndex >= 0 && moveIndex < allMoves.length) {
+                    const selectedMove = allMoves[moveIndex];
+                    makeMove(selectedMove.from.row, selectedMove.from.col, selectedMove.to.row, selectedMove.to.col);
+                } else {
+                    // AI 응답이 이상하면 랜덤 선택
+                    const randomMove = allMoves[Math.floor(Math.random() * allMoves.length)];
+                    makeMove(randomMove.from.row, randomMove.from.col, randomMove.to.row, randomMove.to.col);
+                }
+            } catch (error) {
+                console.error('AI 오류:', error);
+                // 오류 시 랜덤 선택
+                const randomMove = allMoves[Math.floor(Math.random() * allMoves.length)];
+                makeMove(randomMove.from.row, randomMove.from.col, randomMove.to.row, randomMove.to.col);
+            }
+
+            renderBoard();
+        }
+
+        function updateStatus() {
+            if (!gameOver) {
+                const statusText = currentPlayer === 'white' ? '백의 차례입니다' : 'AI의 차례입니다';
+                document.getElementById('status').textContent = statusText;
+            }
+
+            document.getElementById('whiteInfo').classList.toggle('active', currentPlayer === 'white');
+            document.getElementById('blackInfo').classList.toggle('active', currentPlayer === 'black');
+        }
+
+        function resetGame() {
+            initBoard();
+            renderBoard();
+        }
+
+        // 게임 시작
+        initBoard();
+        renderBoard();
+    </script>
+</body>
+</html>
